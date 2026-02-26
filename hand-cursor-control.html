@@ -1,0 +1,1102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HandCursor — Gesture Control</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap');
+
+  :root {
+    --bg: #050810;
+    --surface: #0d1220;
+    --border: #1e2a45;
+    --accent: #00f5c4;
+    --accent2: #7c3aed;
+    --accent3: #f59e0b;
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --danger: #ef4444;
+    --cursor-size: 28px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    overflow: hidden;
+    cursor: none;
+  }
+
+  #custom-cursor {
+    position: fixed;
+    width: var(--cursor-size);
+    height: var(--cursor-size);
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 9999;
+    transform: translate(-50%, -50%);
+    transition: width 0.1s, height 0.1s, background 0.1s;
+    mix-blend-mode: screen;
+  }
+
+  #custom-cursor.idle {
+    border: 2px solid var(--accent);
+    background: rgba(0, 245, 196, 0.1);
+    box-shadow: 0 0 20px rgba(0,245,196,0.4);
+  }
+
+  #custom-cursor.clicking {
+    width: 18px;
+    height: 18px;
+    background: var(--accent);
+    box-shadow: 0 0 30px var(--accent), 0 0 60px rgba(0,245,196,0.4);
+  }
+
+  #custom-cursor.scrolling {
+    background: rgba(124,58,237,0.3);
+    border: 2px solid var(--accent2);
+    box-shadow: 0 0 20px rgba(124,58,237,0.5);
+  }
+
+  #app {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    grid-template-rows: 60px 1fr;
+    height: 100vh;
+    gap: 0;
+  }
+
+  header {
+    grid-column: 1/-1;
+    display: flex;
+    align-items: center;
+    padding: 0 24px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(5,8,16,0.8);
+    backdrop-filter: blur(10px);
+    z-index: 100;
+    gap: 16px;
+  }
+
+  .logo {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    color: var(--accent);
+  }
+  .logo span { color: var(--text); }
+
+  .status-badge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .dot.active { background: var(--accent); box-shadow: 0 0 6px var(--accent); animation: pulse 1.5s infinite; }
+  .dot.hand { background: var(--accent3); box-shadow: 0 0 6px var(--accent3); animation: pulse 1s infinite; }
+
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+  header .spacer { flex: 1; }
+
+  .btn {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    padding: 6px 14px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: none;
+    transition: all 0.2s;
+    letter-spacing: 0.5px;
+  }
+
+  .btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(0,245,196,0.05); }
+  .btn.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 700; }
+  .btn.primary:hover { box-shadow: 0 0 20px rgba(0,245,196,0.4); }
+  .btn.danger { background: rgba(239,68,68,0.1); border-color: var(--danger); color: var(--danger); }
+
+  #sidebar {
+    border-right: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .cam-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4/3;
+    background: #000;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  #video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    display: block;
+  }
+
+  #overlay-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transform: scaleX(-1);
+  }
+
+  .cam-label {
+    position: absolute;
+    top: 8px; left: 8px;
+    font-family: 'Space Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 1px;
+    color: var(--accent);
+    background: rgba(0,0,0,0.6);
+    padding: 3px 7px;
+    border-radius: 4px;
+    border: 1px solid rgba(0,245,196,0.3);
+  }
+
+  .gesture-display {
+    position: absolute;
+    bottom: 8px; left: 50%;
+    transform: translateX(-50%);
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--accent3);
+    background: rgba(0,0,0,0.7);
+    padding: 3px 10px;
+    border-radius: 20px;
+    border: 1px solid rgba(245,158,11,0.3);
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  .gesture-display.visible { opacity: 1; }
+
+  .panel-section {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .panel-title {
+    font-family: 'Space Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+
+  .gesture-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .gesture-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid transparent;
+    transition: all 0.2s;
+  }
+
+  .gesture-item.active-gesture {
+    border-color: var(--accent);
+    background: rgba(0,245,196,0.07);
+  }
+
+  .gesture-icon {
+    font-size: 18px;
+    width: 28px;
+    text-align: center;
+    flex-shrink: 0;
+  }
+
+  .gesture-info { flex: 1; }
+
+  .gesture-name {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .gesture-desc {
+    font-family: 'Space Mono', monospace;
+    font-size: 9px;
+    color: var(--muted);
+    margin-top: 1px;
+  }
+
+  .gesture-key {
+    font-family: 'Space Mono', monospace;
+    font-size: 9px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .stat-box {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+
+  .stat-label {
+    font-family: 'Space Mono', monospace;
+    font-size: 8px;
+    letter-spacing: 1px;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  .stat-value {
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--accent);
+    line-height: 1.2;
+    margin-top: 2px;
+  }
+
+  .stat-value.v2 { color: var(--accent2); }
+  .stat-value.v3 { color: var(--accent3); }
+
+  #main {
+    position: relative;
+    background: var(--bg);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #interactive-zone {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .float-obj {
+    position: absolute;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    cursor: none;
+    transition: transform 0.15s, box-shadow 0.15s;
+    user-select: none;
+  }
+
+  .float-obj:hover, .float-obj.hovered {
+    transform: scale(1.1) !important;
+    z-index: 10;
+  }
+
+  .float-obj.clicked {
+    transform: scale(0.9) !important;
+    transition: transform 0.05s;
+  }
+
+  #main::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,245,196,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,245,196,0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+  }
+
+  .ripple {
+    position: fixed;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 9998;
+    border: 2px solid var(--accent);
+    animation: ripple-out 0.5s ease-out forwards;
+  }
+
+  @keyframes ripple-out {
+    from { width: 0; height: 0; opacity: 1; transform: translate(-50%, -50%); }
+    to { width: 80px; height: 80px; opacity: 0; transform: translate(-50%, -50%); }
+  }
+
+  #toast {
+    position: fixed;
+    bottom: 30px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    padding: 10px 20px;
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    color: var(--accent);
+    opacity: 0;
+    transition: all 0.3s;
+    z-index: 9000;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  #toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  #loading {
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 10000;
+    gap: 20px;
+  }
+
+  #loading h1 { font-size: 36px; font-weight: 800; color: var(--accent); }
+  #loading p { font-family: 'Space Mono', monospace; font-size: 12px; color: var(--muted); }
+
+  .spinner {
+    width: 40px; height: 40px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .loading-step {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    min-width: 280px;
+    text-align: center;
+  }
+
+  .progress-bar {
+    width: 280px;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 2px;
+    width: 0%;
+    transition: width 0.3s;
+    box-shadow: 0 0 10px var(--accent);
+  }
+
+  #score-display {
+    position: absolute;
+    top: 16px; right: 16px;
+    font-size: 13px;
+    font-weight: 800;
+    font-family: 'Space Mono', monospace;
+    color: var(--accent3);
+    background: rgba(0,0,0,0.5);
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: 1px solid rgba(245,158,11,0.3);
+  }
+
+  .slider-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .slider-wrap label {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    min-width: 70px;
+  }
+
+  input[type=range] {
+    flex: 1;
+    height: 4px;
+    -webkit-appearance: none;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+  }
+
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: none;
+    box-shadow: 0 0 8px var(--accent);
+  }
+
+  .slider-val {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--accent);
+    min-width: 24px;
+    text-align: right;
+  }
+</style>
+</head>
+<body>
+
+<div id="loading">
+  <h1>HandCursor</h1>
+  <p>Gesture-Powered Mouse Control</p>
+  <div class="spinner"></div>
+  <div class="loading-step" id="loading-step">Loading MediaPipe...</div>
+  <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+</div>
+
+<div id="custom-cursor" class="idle"></div>
+
+<div id="toast"></div>
+
+<div id="app">
+  <header>
+    <div class="logo">Hand<span>Cursor</span></div>
+    <div class="status-badge"><div class="dot active" id="cam-dot"></div> CAMERA</div>
+    <div class="status-badge"><div class="dot" id="hand-dot"></div> <span id="hand-status">NO HAND</span></div>
+    <div class="spacer"></div>
+    <button class="btn" onclick="toggleSmooth()">SMOOTHING: <span id="smooth-label">ON</span></button>
+    <button class="btn danger" id="stop-btn" onclick="stopCamera()">STOP</button>
+  </header>
+
+  <aside id="sidebar">
+    <div class="cam-wrap">
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="overlay-canvas"></canvas>
+      <div class="cam-label">📷 LIVE FEED</div>
+      <div class="gesture-display" id="gesture-display">✌️ PEACE — SCROLL</div>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-title">Gestures</div>
+      <div class="gesture-list" id="gesture-list">
+        <div class="gesture-item" data-gesture="move">
+          <div class="gesture-icon">☝️</div>
+          <div class="gesture-info">
+            <div class="gesture-name">Move Cursor</div>
+            <div class="gesture-desc">Index finger up</div>
+          </div>
+          <div class="gesture-key">MOVE</div>
+        </div>
+        <div class="gesture-item" data-gesture="click">
+          <div class="gesture-icon">🤏</div>
+          <div class="gesture-info">
+            <div class="gesture-name">Left Click</div>
+            <div class="gesture-desc">Pinch thumb + index</div>
+          </div>
+          <div class="gesture-key">CLICK</div>
+        </div>
+        <div class="gesture-item" data-gesture="rightclick">
+          <div class="gesture-icon">✌️</div>
+          <div class="gesture-info">
+            <div class="gesture-name">Right Click</div>
+            <div class="gesture-desc">Index + Middle up</div>
+          </div>
+          <div class="gesture-key">R-CLICK</div>
+        </div>
+        <div class="gesture-item" data-gesture="scroll">
+          <div class="gesture-icon">🖐️</div>
+          <div class="gesture-info">
+            <div class="gesture-name">Scroll</div>
+            <div class="gesture-desc">Open palm, move up/down</div>
+          </div>
+          <div class="gesture-key">SCROLL</div>
+        </div>
+        <div class="gesture-item" data-gesture="drag">
+          <div class="gesture-icon">✊</div>
+          <div class="gesture-info">
+            <div class="gesture-name">Drag</div>
+            <div class="gesture-desc">Closed fist, move</div>
+          </div>
+          <div class="gesture-key">DRAG</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-title">Stats</div>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-label">CLICKS</div>
+          <div class="stat-value" id="stat-clicks">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">FPS</div>
+          <div class="stat-value v2" id="stat-fps">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">GESTURE</div>
+          <div class="stat-value v3" id="stat-gesture" style="font-size:11px;margin-top:4px;">NONE</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">SCORE</div>
+          <div class="stat-value" id="stat-score">0</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-title">Settings</div>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div class="slider-wrap">
+          <label>SPEED</label>
+          <input type="range" id="speed-slider" min="1" max="5" value="3" step="0.5">
+          <span class="slider-val" id="speed-val">3</span>
+        </div>
+        <div class="slider-wrap">
+          <label>SMOOTH</label>
+          <input type="range" id="smooth-slider" min="1" max="10" value="5">
+          <span class="slider-val" id="smooth-val">5</span>
+        </div>
+        <div class="slider-wrap">
+          <label>PINCH</label>
+          <input type="range" id="pinch-slider" min="10" max="60" value="35">
+          <span class="slider-val" id="pinch-val">35</span>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <main id="main">
+    <div id="interactive-zone" id="zone">
+      <div id="score-display">⭐ SCORE: <span id="main-score">0</span></div>
+    </div>
+  </main>
+</div>
+
+<script type="module">
+import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+
+let handLandmarker = null;
+let stream = null;
+let animId = null;
+let lastVideoTime = -1;
+let cursorX = window.innerWidth / 2;
+let cursorY = window.innerHeight / 2;
+let smoothX = cursorX;
+let smoothY = cursorY;
+let prevIndexX = null, prevIndexY = null;
+let lastGesture = 'none';
+let clickCooldown = 0;
+let clickCount = 0;
+let score = 0;
+let dragging = null;
+let dragOffsetX = 0, dragOffsetY = 0;
+let smoothEnabled = true;
+let fpsCount = 0;
+let fpsTimer = 0;
+let currentFps = 0;
+let lastScrollY = null;
+
+const GESTURES = {
+  MOVE: 'move',
+  CLICK: 'click',
+  RIGHT_CLICK: 'rightclick',
+  SCROLL: 'scroll',
+  DRAG: 'drag',
+  NONE: 'none'
+};
+
+const video = document.getElementById('video');
+const overlayCanvas = document.getElementById('overlay-canvas');
+const ctx = overlayCanvas.getContext('2d');
+const cursor = document.getElementById('custom-cursor');
+const toast = document.getElementById('toast');
+const gestureDisplay = document.getElementById('gesture-display');
+const handDot = document.getElementById('hand-dot');
+const handStatus = document.getElementById('hand-status');
+const statClicks = document.getElementById('stat-clicks');
+const statFps = document.getElementById('stat-fps');
+const statGesture = document.getElementById('stat-gesture');
+const statScore = document.getElementById('stat-score');
+const mainScore = document.getElementById('main-score');
+const speedSlider = document.getElementById('speed-slider');
+const smoothSlider = document.getElementById('smooth-slider');
+const pinchSlider = document.getElementById('pinch-slider');
+
+let SPEED = 3;
+let SMOOTH_FACTOR = 0.35;
+let PINCH_THRESHOLD = 35;
+
+speedSlider.oninput = () => {
+  SPEED = +speedSlider.value;
+  document.getElementById('speed-val').textContent = SPEED;
+};
+smoothSlider.oninput = () => {
+  SMOOTH_FACTOR = 0.1 + (10 - +smoothSlider.value) * 0.08;
+  document.getElementById('smooth-val').textContent = smoothSlider.value;
+};
+pinchSlider.oninput = () => {
+  PINCH_THRESHOLD = +pinchSlider.value;
+  document.getElementById('pinch-val').textContent = PINCH_THRESHOLD;
+};
+
+window.toggleSmooth = () => {
+  smoothEnabled = !smoothEnabled;
+  document.getElementById('smooth-label').textContent = smoothEnabled ? 'ON' : 'OFF';
+};
+
+window.stopCamera = () => {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  if (animId) cancelAnimationFrame(animId);
+  document.getElementById('cam-dot').classList.remove('active');
+  handDot.classList.remove('hand');
+  handStatus.textContent = 'STOPPED';
+  showToast('Camera stopped');
+};
+
+async function init() {
+  const loading = document.getElementById('loading');
+  const step = document.getElementById('loading-step');
+  const fill = document.getElementById('progress-fill');
+
+  const setProgress = (pct, msg) => {
+    fill.style.width = pct + '%';
+    step.textContent = msg;
+  };
+
+  try {
+    setProgress(10, 'Initializing MediaPipe...');
+    await new Promise(r => setTimeout(r, 300));
+
+    const vision = await FilesetResolver.forVisionTasks(
+      'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+    );
+    setProgress(40, 'Loading Hand Landmarker model...');
+
+    handLandmarker = await HandLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+        delegate: 'GPU'
+      },
+      runningMode: 'VIDEO',
+      numHands: 1,
+      minHandDetectionConfidence: 0.5,
+      minHandPresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5
+    });
+
+    setProgress(70, 'Accessing camera...');
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } });
+    video.srcObject = stream;
+    await new Promise(r => video.onloadedmetadata = r);
+    video.play();
+
+    setProgress(90, 'Spawning interactive objects...');
+    spawnObjects();
+    await new Promise(r => setTimeout(r, 400));
+
+    setProgress(100, 'Ready!');
+    await new Promise(r => setTimeout(r, 500));
+
+    loading.style.opacity = '0';
+    loading.style.transition = 'opacity 0.5s';
+    setTimeout(() => loading.style.display = 'none', 500);
+
+    showToast('✋ Hand tracking active! Move your index finger to control cursor');
+    requestAnimationFrame(detectLoop);
+
+  } catch (e) {
+    step.textContent = 'Error: ' + e.message;
+    step.style.color = '#ef4444';
+    console.error(e);
+  }
+}
+
+async function detectLoop(timestamp) {
+  animId = requestAnimationFrame(detectLoop);
+
+  // FPS
+  fpsCount++;
+  if (timestamp - fpsTimer > 1000) {
+    currentFps = fpsCount;
+    fpsCount = 0;
+    fpsTimer = timestamp;
+    statFps.textContent = currentFps;
+  }
+
+  if (clickCooldown > 0) clickCooldown--;
+
+  if (video.readyState < 2 || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+
+  const vw = video.offsetWidth, vh = video.offsetHeight;
+  if (overlayCanvas.width !== vw) { overlayCanvas.width = vw; overlayCanvas.height = vh; }
+
+  const results = handLandmarker.detectForVideo(video, timestamp);
+  ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+
+  if (results.landmarks && results.landmarks.length > 0) {
+    const lm = results.landmarks[0];
+    handDot.className = 'dot hand';
+    handStatus.textContent = 'DETECTED';
+
+    drawHandSkeleton(lm, vw, vh);
+
+    const gesture = classifyGesture(lm);
+    processGesture(gesture, lm, timestamp);
+    updateGestureUI(gesture);
+
+  } else {
+    handDot.className = 'dot';
+    handStatus.textContent = 'NO HAND';
+    updateGestureUI('none');
+    if (dragging) dragging = null;
+  }
+}
+
+function fingersUp(lm) {
+  const tips = [4, 8, 12, 16, 20];
+  const pips = [3, 6, 10, 14, 18];
+  const up = [];
+
+  up[0] = lm[4].x < lm[3].x;
+  for (let i = 1; i < 5; i++) up[i] = lm[tips[i]].y < lm[pips[i]].y;
+  return up;
+}
+
+function dist(a, b) {
+  const dx = a.x - b.x, dy = a.y - b.y;
+  return Math.sqrt(dx*dx + dy*dy) * 1000;
+}
+
+function classifyGesture(lm) {
+  const up = fingersUp(lm);
+  const pinchDist = dist(lm[4], lm[8]);
+
+  if (up[1] && up[2] && up[3] && up[4]) return GESTURES.SCROLL;
+
+  if (!up[1] && !up[2] && !up[3] && !up[4]) return GESTURES.DRAG;
+
+  if (pinchDist < PINCH_THRESHOLD && up[1]) return GESTURES.CLICK;
+
+  if (up[1] && up[2] && !up[3] && !up[4]) return GESTURES.RIGHT_CLICK;
+
+  if (up[1] && !up[2]) return GESTURES.MOVE;
+
+  return GESTURES.MOVE;
+}
+
+const zone = document.getElementById('interactive-zone');
+
+function processGesture(gesture, lm, ts) {
+  const mainRect = zone.getBoundingClientRect();
+  const sidebar = document.getElementById('sidebar');
+  const sideWidth = sidebar.offsetWidth;
+  const headerH = 60;
+
+  const rawX = (1 - lm[8].x);
+  const rawY = lm[8].y;
+
+  const targetX = sideWidth + rawX * (window.innerWidth - sideWidth) * SPEED / 2.5;
+  const targetY = headerH + rawY * (window.innerHeight - headerH) * SPEED / 2.5;
+
+  if (smoothEnabled) {
+    smoothX += (targetX - smoothX) * SMOOTH_FACTOR;
+    smoothY += (targetY - smoothY) * SMOOTH_FACTOR;
+  } else {
+    smoothX = targetX;
+    smoothY = targetY;
+  }
+
+  smoothX = Math.max(sideWidth + 10, Math.min(window.innerWidth - 10, smoothX));
+  smoothY = Math.max(headerH + 10, Math.min(window.innerHeight - 10, smoothY));
+
+  cursorX = smoothX;
+  cursorY = smoothY;
+
+  cursor.style.left = cursorX + 'px';
+  cursor.style.top = cursorY + 'px';
+
+  updateHovers();
+
+  if (gesture === GESTURES.CLICK) {
+    cursor.className = 'clicking';
+    if (lastGesture !== GESTURES.CLICK && clickCooldown === 0) {
+      doClick(cursorX, cursorY);
+      clickCooldown = 25;
+    }
+  } else if (gesture === GESTURES.DRAG) {
+    cursor.className = 'scrolling';
+    doDrag(cursorX, cursorY);
+  } else if (gesture === GESTURES.SCROLL) {
+    cursor.className = 'scrolling';
+    const indexY = lm[8].y;
+    if (lastScrollY !== null) {
+      const delta = (indexY - lastScrollY) * 1000;
+    }
+    lastScrollY = indexY;
+  } else {
+    cursor.className = 'idle';
+    lastScrollY = null;
+    if (!dragging) dragging = null;
+  }
+
+  lastGesture = gesture;
+}
+
+function doClick(x, y) {
+  const ripple = document.createElement('div');
+  ripple.className = 'ripple';
+  ripple.style.left = x + 'px';
+  ripple.style.top = y + 'px';
+  document.body.appendChild(ripple);
+  setTimeout(() => ripple.remove(), 500);
+
+  const el = document.elementFromPoint(x, y);
+  if (el) {
+    const obj = el.closest('.float-obj');
+    if (obj) {
+      clickObject(obj);
+    }
+  }
+
+  clickCount++;
+  statClicks.textContent = clickCount;
+}
+
+function doDrag(x, y) {
+  if (!dragging) {
+    const el = document.elementFromPoint(x, y);
+    if (el) {
+      const obj = el.closest('.float-obj');
+      if (obj) {
+        dragging = obj;
+        const rect = obj.getBoundingClientRect();
+        dragOffsetX = x - rect.left;
+        dragOffsetY = y - rect.top;
+        obj.style.zIndex = 100;
+        showToast('Dragging: ' + obj.dataset.label);
+      }
+    }
+  } else {
+    const zoneRect = zone.getBoundingClientRect();
+    const nx = x - zoneRect.left - dragOffsetX;
+    const ny = y - zoneRect.top - dragOffsetY;
+    dragging.style.left = Math.max(0, Math.min(zoneRect.width - 80, nx)) + 'px';
+    dragging.style.top = Math.max(0, Math.min(zoneRect.height - 80, ny)) + 'px';
+  }
+}
+
+document.addEventListener('visibilitychange', () => { dragging = null; });
+
+function updateHovers() {
+  document.querySelectorAll('.float-obj').forEach(obj => {
+    const rect = obj.getBoundingClientRect();
+    const inside = cursorX >= rect.left && cursorX <= rect.right &&
+                   cursorY >= rect.top && cursorY <= rect.bottom;
+    obj.classList.toggle('hovered', inside);
+  });
+
+  if (lastGesture !== GESTURES.DRAG && dragging) {
+    if (dragging) dragging.style.zIndex = '';
+    dragging = null;
+  }
+}
+
+const OBJECTS = [
+  { emoji: '⭐', label: 'Star', points: 10, color: '#f59e0b', size: 70 },
+  { emoji: '💎', label: 'Diamond', points: 25, color: '#7c3aed', size: 65 },
+  { emoji: '🎯', label: 'Target', points: 50, color: '#ef4444', size: 70 },
+  { emoji: '🔮', label: 'Crystal', points: 30, color: '#00f5c4', size: 65 },
+  { emoji: '🚀', label: 'Rocket', points: 15, color: '#3b82f6', size: 70 },
+  { emoji: '🌟', label: 'Glowstar', points: 20, color: '#ec4899', size: 68 },
+  { emoji: '💫', label: 'Sparkle', points: 12, color: '#10b981', size: 65 },
+  { emoji: '🏆', label: 'Trophy', points: 100, color: '#f59e0b', size: 72 },
+  { emoji: '🎪', label: 'Carnival', points: 8, color: '#a855f7', size: 68 },
+  { emoji: '⚡', label: 'Lightning', points: 35, color: '#facc15', size: 65 },
+];
+
+function spawnObjects() {
+  const zoneEl = document.getElementById('interactive-zone');
+  const zw = zoneEl.offsetWidth, zh = zoneEl.offsetHeight;
+
+  OBJECTS.forEach((obj, i) => {
+    const el = document.createElement('div');
+    el.className = 'float-obj';
+    el.dataset.points = obj.points;
+    el.dataset.label = obj.label;
+    el.dataset.id = i;
+    el.textContent = obj.emoji;
+    el.style.cssText = `
+      width: ${obj.size}px;
+      height: ${obj.size}px;
+      background: ${obj.color}18;
+      border: 2px solid ${obj.color}44;
+      box-shadow: 0 0 20px ${obj.color}22;
+      left: ${50 + Math.random() * (zw - 150)}px;
+      top: ${50 + Math.random() * (zh - 150)}px;
+    `;
+    el.style.animation = `float-anim ${3 + Math.random() * 3}s ease-in-out ${Math.random() * 2}s infinite`;
+    zoneEl.appendChild(el);
+  });
+
+  const style = document.createElement('style');
+  style.textContent = `
+    @keyframes float-anim {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      50% { transform: translateY(-12px) rotate(5deg); }
+    }
+    .float-obj.hovered {
+      transform: scale(1.15) !important;
+      filter: brightness(1.3);
+      animation-play-state: paused !important;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function clickObject(obj) {
+  const points = +obj.dataset.points;
+  score += points;
+  statScore.textContent = score;
+  mainScore.textContent = score;
+
+  obj.style.transition = 'all 0.15s';
+  obj.style.transform = 'scale(1.4)';
+  obj.style.filter = 'brightness(2)';
+  setTimeout(() => {
+    obj.style.transform = '';
+    obj.style.filter = '';
+  }, 150);
+
+  const pt = document.createElement('div');
+  pt.textContent = '+' + points;
+  pt.style.cssText = `
+    position: fixed;
+    left: ${cursorX}px;
+    top: ${cursorY - 20}px;
+    color: #f59e0b;
+    font-family: 'Space Mono', monospace;
+    font-size: 18px;
+    font-weight: 700;
+    pointer-events: none;
+    z-index: 9990;
+    animation: float-pt 0.8s ease-out forwards;
+  `;
+  document.body.appendChild(pt);
+  setTimeout(() => pt.remove(), 800);
+
+  showToast(`+${points} — ${obj.dataset.label}!`);
+}
+
+const ptStyle = document.createElement('style');
+ptStyle.textContent = `
+  @keyframes float-pt {
+    from { transform: translateY(0); opacity: 1; }
+    to { transform: translateY(-60px); opacity: 0; }
+  }
+`;
+document.head.appendChild(ptStyle);
+
+function drawHandSkeleton(lm, w, h) {
+  const connections = [
+    [0,1],[1,2],[2,3],[3,4],
+    [0,5],[5,6],[6,7],[7,8],
+    [5,9],[9,10],[10,11],[11,12],
+    [9,13],[13,14],[14,15],[15,16],
+    [13,17],[17,18],[18,19],[19,20],[0,17]
+  ];
+
+  ctx.strokeStyle = 'rgba(0,245,196,0.5)';
+  ctx.lineWidth = 1.5;
+  connections.forEach(([a,b]) => {
+    ctx.beginPath();
+    ctx.moveTo(lm[a].x * w, lm[a].y * h);
+    ctx.lineTo(lm[b].x * w, lm[b].y * h);
+    ctx.stroke();
+  });
+
+  lm.forEach((pt, i) => {
+    ctx.beginPath();
+    ctx.arc(pt.x * w, pt.y * h, i === 8 ? 5 : 3, 0, Math.PI * 2);
+    ctx.fillStyle = i === 8 ? '#00f5c4' : 'rgba(0,245,196,0.6)';
+    ctx.fill();
+  });
+}
+
+const gestureLabels = {
+  move: '☝️ MOVE',
+  click: '🤏 CLICK',
+  rightclick: '✌️ R-CLICK',
+  scroll: '🖐️ SCROLL',
+  drag: '✊ DRAG',
+  none: 'NONE'
+};
+
+function updateGestureUI(gesture) {
+  statGesture.textContent = gesture.toUpperCase();
+
+  const label = gestureLabels[gesture] || 'NONE';
+  if (gesture !== 'none' && gesture !== 'move') {
+    gestureDisplay.textContent = label;
+    gestureDisplay.classList.add('visible');
+  } else {
+    gestureDisplay.classList.remove('visible');
+  }
+
+  document.querySelectorAll('.gesture-item').forEach(el => {
+    el.classList.toggle('active-gesture', el.dataset.gesture === gesture);
+  });
+}
+
+let toastTimeout;
+function showToast(msg) {
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => toast.classList.remove('show'), 2500);
+}
+
+init();
+</script>
+</body>
+</html>
